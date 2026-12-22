@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Process Lifecycle State Simulator — OS Lab</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+                    },
+                    colors: {
+                        indigo: {
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons CDN -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Clean Light Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Active State Node Pulse */
+        @keyframes nodePulseLight {
+            0% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.35); }
+            70% { box-shadow: 0 0 0 12px rgba(79, 70, 229, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0); }
+        }
+        .state-pulse {
+            animation: nodePulseLight 0.85s ease-out;
+        }
+
+        /* SVG Transition Arrow Animation */
+        .arrow-path {
+            transition: stroke 0.25s ease, stroke-width 0.25s ease, filter 0.25s ease;
+        }
+        .arrow-active {
+            stroke: #4f46e5 !important;
+            stroke-width: 3.5 !important;
+            filter: drop-shadow(0 0 6px rgba(79, 70, 229, 0.45));
+        }
+
+        /* Process Pill Entrance */
+        @keyframes chipIn {
+            from { opacity: 0; transform: scale(0.9) translateY(3px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .proc-chip {
+            animation: chipIn 0.2s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-[#f8fafc] text-[#0f172a] font-sans antialiased selection:bg-indigo-100 selection:text-indigo-900 min-h-screen flex flex-col">
+
+    <!-- Top Header Bar -->
+    <header class="bg-white/95 backdrop-blur border-b border-[#e2e8f0] sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center shadow-sm shrink-0">
+                    <i data-lucide="git-branch" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg text-[#0f172a] tracking-tight leading-tight">Process Lifecycle State Simulator</h1>
+                    <p class="text-xs text-[#64748b]">Interactive 5-State Operating System Model &amp; PCB Inspector</p>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="flex flex-wrap items-center gap-2.5">
+                <div class="flex items-center gap-2 bg-[#f1f5f9] border border-[#e2e8f0] rounded-xl px-3.5 py-2 font-mono text-xs">
+                    <span class="text-[#64748b] font-medium">TICK</span>
+                    <span id="sys-tick" class="text-indigo-600 font-bold text-sm">00</span>
+                </div>
+
+                <button onclick="loadSampleProcesses()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-[#f8fafc] border border-[#e2e8f0] text-xs font-semibold text-[#475569] shadow-sm transition flex items-center gap-1.5">
+                    <i data-lucide="database" class="w-3.5 h-3.5 text-indigo-600"></i> Load Sample Processes
+                </button>
+
+                <div class="flex items-center gap-1 bg-[#f1f5f9] border border-[#e2e8f0] rounded-xl p-1">
+                    <button onclick="simStep()" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-[#e2e8f0] text-xs font-semibold text-[#0f172a] shadow-sm transition flex items-center gap-1" title="Advance 1 tick">
+                        <i data-lucide="step-forward" class="w-3.5 h-3.5 text-indigo-600"></i> Step
+                    </button>
+                    <button id="btn-autoplay" onclick="toggleAutoPlay()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+                        <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i> Auto-Simulate
+                    </button>
+                    <select id="sim-speed" onchange="updateSpeed()" class="bg-white border border-[#e2e8f0] rounded-lg px-2 py-1.5 text-xs text-[#475569] font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="1600">Slow</option>
+                        <option value="950" selected>Normal</option>
+                        <option value="450">Fast</option>
+                    </select>
+                </div>
+
+                <button onclick="resetSimulator()" class="px-3 py-2 rounded-xl bg-white hover:bg-[#fff1f2] hover:border-rose-200 hover:text-[#e11d48] border border-[#e2e8f0] text-xs font-semibold text-[#475569] shadow-sm transition flex items-center gap-1.5">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-white border border-[#e2e8f0] text-[#0f172a] px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-sm">
+        <i id="toast-icon" data-lucide="info" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+        <span id="toast-msg">Notification</span>
+    </div>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 py-6 space-y-6 flex-1">
+
+        <!-- KPI Summary Cards -->
+        <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            <div class="bg-white border border-[#e2e8f0] rounded-2xl p-4 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">Total Processes</p>
+                    <p id="kpi-total" class="text-2xl font-bold font-mono text-[#0f172a] mt-0.5">0</p>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-[#f1f5f9] flex items-center justify-center text-[#475569]">
+                    <i data-lucide="layers" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="bg-white border border-[#e2e8f0] rounded-2xl p-4 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[#059669]">Active on CPU</p>
+                    <p id="kpi-running" class="text-2xl font-bold font-mono text-[#059669] mt-0.5">0</p>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-[#ecfdf5] flex items-center justify-center text-[#059669]">
+                    <i data-lucide="cpu" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="bg-white border border-[#e2e8f0] rounded-2xl p-4 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[#2563eb]">Ready Queue</p>
+                    <p id="kpi-ready" class="text-2xl font-bold font-mono text-[#2563eb] mt-0.5">0</p>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-[#eff6ff] flex items-center justify-center text-[#2563eb]">
+                    <i data-lucide="clock" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="bg-white border border-[#e2e8f0] rounded-2xl p-4 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[#d97706]">Waiting I/O</p>
+                    <p id="kpi-waiting" class="text-2xl font-bold font-mono text-[#d97706] mt-0.5">0</p>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-[#fffbeb] flex items-center justify-center text-[#d97706]">
+                    <i data-lucide="hard-drive" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="bg-white border border-[#e2e8f0] rounded-2xl p-4 shadow-sm flex items-center justify-between col-span-2 sm:col-span-1">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[#e11d48]">Terminated</p>
+                    <p id="kpi-terminated" class="text-2xl font-bold font-mono text-[#e11d48] mt-0.5">0</p>
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-[#fff1f2] flex items-center justify-center text-[#e11d48]">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Primary Workspace: 5-State Diagram + Manual Controller & Create Form -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+
+            <!-- Left (8 cols): Interactive 5-State SVG Diagram -->
+            <div class="xl:col-span-8 bg-white border border-[#e2e8f0] rounded-2xl p-5 shadow-sm flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h2 class="text-sm font-bold text-[#0f172a] flex items-center gap-2">
+                            <i data-lucide="workflow" class="w-4 h-4 text-indigo-600"></i>
+                            Interactive 5-State Lifecycle Diagram
+                        </h2>
+                        <p class="text-xs text-[#64748b] mt-0.5">Click any process pill inside a state node to select and transition it.</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-[11px] font-semibold text-indigo-700">
+                        Single-Core CPU Enforced
+                    </span>
+                </div>
+
+                <!-- Scrollable Canvas Wrapper for Mobile -->
+                <div class="overflow-x-auto pb-2 flex-1 flex items-center justify-center">
+                    <div class="relative w-[760px] h-[390px] bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl shrink-0">
+
+                        <!-- SVG Transition Arrows Layer -->
+                        <svg viewBox="0 0 760 390" class="absolute inset-0 w-full h-full pointer-events-none">
+                            <defs>
+                                <marker id="arrow-muted" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                                    <path d="M0,1 L8,4 L0,7 Z" fill="#94a3b8" />
+                                </marker>
+                                <marker id="arrow-active" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                                    <path d="M0,1 L8,4 L0,7 Z" fill="#4f46e5" />
+                                </marker>
+                            </defs>
+
+                            <!-- New -> Ready (Admit) -->
+                            <path id="arrow-admit" class="arrow-path" d="M 164 115 L 220 115" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#arrow-muted)" />
+                            <text x="192" y="106" text-anchor="middle" fill="#475569" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">Admit</text>
+
+                            <!-- Ready -> Running (Dispatch) -->
+                            <path id="arrow-dispatch" class="arrow-path" d="M 380 98 L 434 98" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#arrow-muted)" />
+                            <text x="407" y="88" text-anchor="middle" fill="#475569" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">Dispatch</text>
+
+                            <!-- Running -> Ready (Timeout / Interrupt) -->
+                            <path id="arrow-preempt" class="arrow-path" d="M 436 135 Q 408 164 380 135" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#arrow-muted)" />
+                            <text x="408" y="170" text-anchor="middle" fill="#475569" font-size="9.5" font-weight="600" font-family="JetBrains Mono, monospace">Timeout / Interrupt</text>
+
+                            <!-- Running -> Terminated (Exit) -->
+                            <path id="arrow-exit" class="arrow-path" d="M 592 115 L 628 115" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#arrow-muted)" />
+                            <text x="610" y="105" text-anchor="middle" fill="#475569" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">Exit</text>
+
+                            <!-- Running -> Waiting (I/O Wait) -->
+                            <path id="arrow-iowait" class="arrow-path" d="M 515 170 L 515 245 Q 515 280 480 280 L 462 280" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#arrow-muted)" />
+                            <text x="528" y="220" text-anchor="start" fill="#475569" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">I/O Wait</text>
+
+                            <!-- Waiting -> Ready (I/O Complete) -->
+                            <path id="arrow-iocomplete" class="arrow-path" d="M 300 280 L 285 280 Q 250 280 250 245 L 250 174" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#arrow-muted)" />
+                            <text x="238" y="220" text-anchor="end" fill="#475569" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace">I/O Complete</text>
+                        </svg>
+
+                        <!-- STATE NODE: NEW -->
+                        <div id="node-New" class="absolute left-[16px] top-[52px] w-[148px] min-h-[126px] bg-white border-2 border-[#cbd5e1] rounded-2xl p-2.5 shadow-sm flex flex-col">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">New</span>
+                                <span id="count-New" class="text-[10px] font-mono font-bold bg-[#f1f5f9] text-[#475569] px-1.5 py-0.5 rounded-md">0</span>
+                            </div>
+                            <div id="chips-New" class="flex flex-wrap gap-1.5 content-start flex-1"></div>
+                        </div>
+
+                        <!-- STATE NODE: READY -->
+                        <div id="node-Ready" class="absolute left-[224px] top-[52px] w-[156px] min-h-[126px] bg-white border-2 border-[#93c5fd] rounded-2xl p-2.5 shadow-sm flex flex-col">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-[#2563eb]">Ready</span>
+                                <span id="count-Ready" class="text-[10px] font-mono font-bold bg-[#eff6ff] text-[#2563eb] px-1.5 py-0.5 rounded-md">0</span>
+                            </div>
+                            <div id="chips-Ready" class="flex flex-wrap gap-1.5 content-start flex-1"></div>
+                        </div>
+
+                        <!-- STATE NODE: RUNNING -->
+                        <div id="node-Running" class="absolute left-[436px] top-[52px] w-[156px] min-h-[126px] bg-white border-2 border-[#6ee7b7] rounded-2xl p-2.5 shadow-sm flex flex-col">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-[#059669] flex items-center gap-1.5">
+                                    <span class="w-2 h-2 rounded-full bg-[#059669] animate-pulse"></span> Running
+                                </span>
+                                <span id="count-Running" class="text-[10px] font-mono font-bold bg-[#ecfdf5] text-[#059669] px-1.5 py-0.5 rounded-md">0/1</span>
+                            </div>
+                            <div id="chips-Running" class="flex flex-wrap gap-1.5 content-start flex-1"></div>
+                            <p class="text-[9px] text-[#64748b] font-mono mt-1 border-t border-[#f1f5f9] pt-1 text-center">Single-Core CPU</p>
+                        </div>
+
+                        <!-- STATE NODE: TERMINATED -->
+                        <div id="node-Terminated" class="absolute left-[630px] top-[52px] w-[116px] min-h-[126px] bg-white border-2 border-[#fda4af] rounded-2xl p-2.5 shadow-sm flex flex-col">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-[#e11d48]">Terminated</span>
+                                <span id="count-Terminated" class="text-[10px] font-mono font-bold bg-[#fff1f2] text-[#e11d48] px-1.5 py-0.5 rounded-md">0</span>
+                            </div>
+                            <div id="chips-Terminated" class="flex flex-wrap gap-1.5 content-start flex-1"></div>
+                        </div>
+
+                        <!-- STATE NODE: WAITING / BLOCKED -->
+                        <div id="node-Waiting" class="absolute left-[302px] top-[232px] w-[158px] min-h-[126px] bg-white border-2 border-[#fcd34d] rounded-2xl p-2.5 shadow-sm flex flex-col">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-[#d97706]">Waiting</span>
+                                <span id="count-Waiting" class="text-[10px] font-mono font-bold bg-[#fffbeb] text-[#d97706] px-1.5 py-0.5 rounded-md">0</span>
+                            </div>
+                            <div id="chips-Waiting" class="flex flex-wrap gap-1.5 content-start flex-1"></div>
+                            <p class="text-[9px] text-[#64748b] font-mono mt-1 border-t border-[#f1f5f9] pt-1 text-center">Blocked for I/O</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right (4 cols): Manual Transition Controller + Create Process Form -->
+            <div class="xl:col-span-4 space-y-6">
+
+                <!-- Manual Transition Controller -->
+                <div class="bg-white border border-[#e2e8f0] rounded-2xl p-5 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-bold text-[#0f172a] flex items-center gap-2">
+                            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-600"></i>
+                            Manual Transition Controller
+                        </h2>
+                        <span id="selected-indicator" class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">None</span>
+                    </div>
+
+                    <div id="selected-summary" class="bg-[#f8fafc] border border-[#e2e8f0] rounded-xl p-3 text-xs text-[#475569]">
+                        Select a process pill or table row to control its lifecycle state.
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="btn-admit" onclick="manualTransition('Admit')" class="px-3 py-2.5 rounded-xl bg-white hover:bg-[#eff6ff] border border-[#e2e8f0] hover:border-[#93c5fd] text-xs font-semibold text-[#2563eb] transition disabled:opacity-40 disabled:cursor-not-allowed flex flex-col items-center gap-0.5 shadow-sm">
+                            <span>Admit</span>
+                            <span class="text-[10px] text-[#64748b] font-normal">New → Ready</span>
+                        </button>
+                        <button id="btn-dispatch" onclick="manualTransition('Dispatch')" class="px-3 py-2.5 rounded-xl bg-white hover:bg-[#ecfdf5] border border-[#e2e8f0] hover:border-[#6ee7b7] text-xs font-semibold text-[#059669] transition disabled:opacity-40 disabled:cursor-not-allowed flex flex-col items-center gap-0.5 shadow-sm">
+                            <span>Dispatch</span>
+                            <span class="text-[10px] text-[#64748b] font-normal">Ready → Run</span>
+                        </button>
+                        <button id="btn-preempt" onclick="manualTransition('Preempt')" class="px-3 py-2.5 rounded-xl bg-white hover:bg-[#eff6ff] border border-[#e2e8f0] hover:border-[#93c5fd] text-xs font-semibold text-[#2563eb] transition disabled:opacity-40 disabled:cursor-not-allowed flex flex-col items-center gap-0.5 shadow-sm">
+                            <span>Interrupt</span>
+                            <span class="text-[10px] text-[#64748b] font-normal">Run → Ready</span>
+                        </button>
+                        <button id="btn-iowait" onclick="manualTransition('IOWait')" class="px-3 py-2.5 rounded-xl bg-white hover:bg-[#fffbeb] border border-[#e2e8f0] hover:border-[#fcd34d] text-xs font-semibold text-[#d97706] transition disabled:opacity-40 disabled:cursor-not-allowed flex flex-col items-center gap-0.5 shadow-sm">
+                            <span>I/O Wait</span>
+                            <span class="text-[10px] text-[#64748b] font-normal">Run → Wait</span>
+                        </button>
+                        <button id="btn-iocomplete" onclick="manualTransition('IOComplete')" class="px-3 py-2.5 rounded-xl bg-white hover:bg-[#eff6ff] border border-[#e2e8f0] hover:border-[#93c5fd] text-xs font-semibold text-[#2563eb] transition disabled:opacity-40 disabled:cursor-not-allowed flex flex-col items-center gap-0.5 shadow-sm">
+                            <span>I/O Complete</span>
+                            <span class="text-[10px] text-[#64748b] font-normal">Wait → Ready</span>
+                        </button>
+                        <button id="btn-exit" onclick="manualTransition('Exit')" class="px-3 py-2.5 rounded-xl bg-white hover:bg-[#fff1f2] border border-[#e2e8f0] hover:border-[#fda4af] text-xs font-semibold text-[#e11d48] transition disabled:opacity-40 disabled:cursor-not-allowed flex flex-col items-center gap-0.5 shadow-sm">
+                            <span>Exit</span>
+                            <span class="text-[10px] text-[#64748b] font-normal">Run → Term</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Create Process Form -->
+                <div class="bg-white border border-[#e2e8f0] rounded-2xl p-5 shadow-sm">
+                    <h2 class="text-sm font-bold text-[#0f172a] flex items-center gap-2 mb-3">
+                        <i data-lucide="plus-circle" class="w-4 h-4 text-indigo-600"></i>
+                        Create New Process
+                    </h2>
+                    <form onsubmit="handleCreateProcess(event)" class="space-y-3">
+                        <div class="grid grid-cols-3 gap-2.5">
+                            <div>
+                                <label class="text-[11px] font-medium text-[#475569] block mb-1">PID</label>
+                                <input type="text" id="new-pid" value="P1" class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-2 text-xs text-[#0f172a] font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div class="col-span-2">
+                                <label class="text-[11px] font-medium text-[#475569] block mb-1">Process Name</label>
+                                <input type="text" id="new-name" placeholder="e.g. auth_service" required maxlength="20" class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-2 text-xs text-[#0f172a] font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="text-[11px] font-medium text-[#475569] block mb-1">Burst Time (Ticks)</label>
+                                <input type="number" id="new-burst" value="5" min="1" max="20" class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-2 text-xs text-[#0f172a] font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-medium text-[#475569] block mb-1">Priority (1 = High)</label>
+                                <input type="number" id="new-prio" value="2" min="1" max="5" class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-2 text-xs text-[#0f172a] font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-sm">
+                                <i data-lucide="plus" class="w-4 h-4"></i> Add Process
+                            </button>
+                            <button type="button" onclick="quickAddProcess()" class="px-3.5 py-2.5 rounded-xl bg-[#f1f5f9] hover:bg-[#e2e8f0] text-[#0f172a] text-xs font-semibold transition" title="Quick add with auto-generated name">
+                                Quick Add
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Bottom Grid: Live PCB Inspector Table + Real-Time Kernel Transition Log -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Live PCB Inspector Table -->
+            <div class="lg:col-span-7 bg-white border border-[#e2e8f0] rounded-2xl p-5 shadow-sm overflow-x-auto">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-bold text-[#0f172a] flex items-center gap-2">
+                        <i data-lucide="table" class="w-4 h-4 text-indigo-600"></i>
+                        Live PCB (Process Control Block) Inspector
+                    </h2>
+                    <span class="text-[11px] text-[#64748b]">Click any row to highlight &amp; control</span>
+                </div>
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-[#e2e8f0] text-[11px] text-[#64748b] uppercase tracking-wider bg-[#f8fafc]">
+                            <th class="py-2.5 px-3 rounded-tl-lg">PID</th>
+                            <th class="py-2.5 px-3">Name</th>
+                            <th class="py-2.5 px-3">State</th>
+                            <th class="py-2.5 px-3">PC</th>
+                            <th class="py-2.5 px-3">Burst / Rem</th>
+                            <th class="py-2.5 px-3">Prio</th>
+                            <th class="py-2.5 px-3 rounded-tr-lg">Wait / Run</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pcb-table-body" class="text-xs font-mono divide-y divide-[#f1f5f9]"></tbody>
+                </table>
+            </div>
+
+            <!-- Real-Time Kernel Transition Log -->
+            <div class="lg:col-span-5 bg-white border border-[#e2e8f0] rounded-2xl p-5 shadow-sm flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-bold text-[#0f172a] flex items-center gap-2">
+                        <i data-lucide="terminal" class="w-4 h-4 text-indigo-600"></i>
+                        Real-Time Kernel Transition Log
+                    </h2>
+                    <button onclick="clearLog()" class="text-xs font-semibold text-[#64748b] hover:text-[#e11d48] transition">Clear Log</button>
+                </div>
+                <div id="audit-log" class="bg-[#f8fafc] border border-[#e2e8f0] rounded-xl p-3.5 font-mono text-[11.5px] space-y-1.5 h-64 overflow-y-auto leading-relaxed"></div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-[#e2e8f0] py-4 mt-4">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748b]">
+            <span>Process Lifecycle State Simulator — Clean Academic UI</span>
+            <span class="font-mono">5-State OS Model &bull; Single-Core Preemptive Kernel</span>
+        </div>
+    </footer>
+
+    <!-- Application Logic -->
+    <script>
+        lucide.createIcons();
+
+        // Simulator State
+        let processes = [];
+        let readyQueue = [];
+        let waitingQueue = [];
+        let selectedPid = null;
+        let nextPidNum = 1;
+        let sysTick = 0;
+        let autoPlayTimer = null;
+        let timeSliceUsed = 0;
+        const TIME_QUANTUM = 2;
+
+        // Crisp Light-Mode Semantic State Styles
+        const stateStyles = {
+            New:        { badge: 'bg-[#f1f5f9] text-[#64748b] border-[#cbd5e1]', chip: 'bg-[#f1f5f9] text-[#475569] border-[#cbd5e1]' },
+            Ready:      { badge: 'bg-[#eff6ff] text-[#2563eb] border-[#bfdbfe]', chip: 'bg-[#eff6ff] text-[#2563eb] border-[#93c5fd]' },
+            Running:    { badge: 'bg-[#ecfdf5] text-[#059669] border-[#a7f3d0]', chip: 'bg-[#059669] text-white border-[#047857] font-bold shadow-sm' },
+            Waiting:    { badge: 'bg-[#fffbeb] text-[#d97706] border-[#fde68a]', chip: 'bg-[#fffbeb] text-[#d97706] border-[#fcd34d]' },
+            Terminated: { badge: 'bg-[#fff1f2] text-[#e11d48] border-[#fecdd3]', chip: 'bg-[#fff1f2] text-[#e11d48] border-[#fda4af] line-through opacity-80' }
+        };
+
+        // Toast Helper
+        function showToast(msg, type = 'info') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toast-icon');
+            document.getElementById('toast-msg').textContent = msg;
+            if (type === 'warn') icon.className = 'w-4 h-4 text-[#d97706] shrink-0';
+            else if (type === 'error') icon.className = 'w-4 h-4 text-[#e11d48] shrink-0';
+            else if (type === 'success') icon.className = 'w-4 h-4 text-[#059669] shrink-0';
+            else icon.className = 'w-4 h-4 text-indigo-600 shrink-0';
+            toast.classList.remove('hidden');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+        }
+
+        // Kernel Log Helper
+        function addLog(message, colorClass = 'text-[#475569]') {
+            const log = document.getElementById('audit-log');
+            const entry = document.createElement('div');
+            entry.className = colorClass;
+            const now = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const tickStr = String(sysTick).padStart(2, '0');
+            entry.textContent = `[${now} | T${tickStr}] ${message}`;
+            log.appendChild(entry);
+            log.scrollTop = log.scrollHeight;
+        }
+
+        function clearLog() {
+            document.getElementById('audit-log').innerHTML = '';
+        }
+
+        // Highlight Active Arrow & Destination Node
+        function highlightTransition(arrowId, nodeState) {
+            document.querySelectorAll('.arrow-path').forEach(el => {
+                el.classList.remove('arrow-active');
+                el.setAttribute('marker-end', 'url(#arrow-muted)');
+            });
+            const arrow = document.getElementById(arrowId);
+            if (arrow) {
+                arrow.classList.add('arrow-active');
+                arrow.setAttribute('marker-end', 'url(#arrow-active)');
+                setTimeout(() => {
+                    arrow.classList.remove('arrow-active');
+                    arrow.setAttribute('marker-end', 'url(#arrow-muted)');
+                }, 900);
+            }
+            const node = document.getElementById(`node-${nodeState}`);
+            if (node) {
+                node.classList.remove('state-pulse');
+                void node.offsetWidth;
+                node.classList.add('state-pulse');
+            }
+        }
+
+        // Create Process
+        function createProcess(customPid, name, priority, burst) {
+            let pid = (customPid || `P${nextPidNum}`).trim().toUpperCase();
+            if (processes.some(p => p.pid === pid)) {
+                pid = `P${nextPidNum}`;
+            }
+            nextPidNum++;
+
+            const proc = {
+                pid,
+                name: name.trim() || `proc_${pid.toLowerCase()}`,
+                state: 'New',
+                priority: Math.max(1, Math.min(5, parseInt(priority) || 2)),
+                burst: Math.max(1, parseInt(burst) || 5),
+                cpuUsed: 0,
+                waitTicks: 0,
+                ioTicks: 0,
+                pc: 0x1000 + nextPidNum * 64
+            };
+            processes.push(proc);
+            document.getElementById('new-pid').value = `P${nextPidNum}`;
+            if (!selectedPid) selectedPid = pid;
+            addLog(`${pid} (${proc.name}) created in NEW state`, 'text-[#64748b]');
+            renderAll();
+            return proc;
+        }
+
+        function handleCreateProcess(e) {
+            e.preventDefault();
+            const pid = document.getElementById('new-pid').value;
+            const name = document.getElementById('new-name').value;
+            const burst = document.getElementById('new-burst').value;
+            const prio = document.getElementById('new-prio').value;
+            const p = createProcess(pid, name, prio, burst);
+            selectedPid = p.pid;
+            document.getElementById('new-name').value = '';
+            showToast(`Added ${p.pid} (${p.name}) to New state`, 'success');
+            renderAll();
+        }
+
+        function quickAddProcess() {
+            const sampleNames = ['web_worker', 'indexer', 'scheduler', 'cache_mgr', 'net_daemon', 'db_sync'];
+            const name = sampleNames[(nextPidNum - 1) % sampleNames.length];
+            const burst = Math.floor(Math.random() * 5) + 3;
+            const prio = Math.floor(Math.random() * 4) + 1;
+            const p = createProcess(`P${nextPidNum}`, name, prio, burst);
+            selectedPid = p.pid;
+            showToast(`Quick-added ${p.pid} (${p.name})`, 'success');
+            renderAll();
+        }
+
+        // Perform Transition with Single-Core CPU Enforcement
+        function performTransition(pid, action) {
+            const proc = processes.find(p => p.pid === pid);
+            if (!proc) return false;
+            const runningProc = processes.find(p => p.state === 'Running');
+
+            if (action === 'Admit' && proc.state === 'New') {
+                proc.state = 'Ready';
+                readyQueue.push(proc.pid);
+                highlightTransition('arrow-admit', 'Ready');
+                addLog(`${proc.pid}: NEW → READY (Admit)`, 'text-[#2563eb]');
+            }
+            else if (action === 'Dispatch' && proc.state === 'Ready') {
+                // Single-Core CPU Enforcement: automatically preempt current Running process
+                if (runningProc && runningProc.pid !== proc.pid) {
+                    runningProc.state = 'Ready';
+                    readyQueue.push(runningProc.pid);
+                    addLog(`${runningProc.pid}: RUNNING → READY (Auto-Preempted for ${proc.pid})`, 'text-[#d97706] font-semibold');
+                    showToast(`CPU busy: preempted ${runningProc.pid} back to Ready`, 'warn');
+                }
+                proc.state = 'Running';
+                readyQueue = readyQueue.filter(id => id !== proc.pid);
+                timeSliceUsed = 0;
+                highlightTransition('arrow-dispatch', 'Running');
+                addLog(`${proc.pid}: READY → RUNNING (Dispatch)`, 'text-[#059669] font-semibold');
+            }
+            else if (action === 'Preempt' && proc.state === 'Running') {
+                proc.state = 'Ready';
+                readyQueue.push(proc.pid);
+                timeSliceUsed = 0;
+                highlightTransition('arrow-preempt', 'Ready');
+                addLog(`${proc.pid}: RUNNING → READY (Timeout / Interrupt)`, 'text-[#2563eb]');
+            }
+            else if (action === 'IOWait' && proc.state === 'Running') {
+                proc.state = 'Waiting';
+                waitingQueue.push(proc.pid);
+                timeSliceUsed = 0;
+                highlightTransition('arrow-iowait', 'Waiting');
+                addLog(`${proc.pid}: RUNNING → WAITING (I/O Wait)`, 'text-[#d97706]');
+            }
+            else if (action === 'IOComplete' && proc.state === 'Waiting') {
+                proc.state = 'Ready';
+                waitingQueue = waitingQueue.filter(id => id !== proc.pid);
+                readyQueue.push(proc.pid);
+                highlightTransition('arrow-iocomplete', 'Ready');
+                addLog(`${proc.pid}: WAITING → READY (I/O Complete)`, 'text-[#2563eb]');
+            }
+            else if (action === 'Exit' && proc.state === 'Running') {
+                proc.state = 'Terminated';
+                proc.cpuUsed = proc.burst;
+                timeSliceUsed = 0;
+                highlightTransition('arrow-exit', 'Terminated');
+                addLog(`${proc.pid}: RUNNING → TERMINATED (Exit)`, 'text-[#e11d48] font-semibold');
+            }
+            else {
+                showToast(`Invalid transition "${action}" from ${proc.state} state`, 'error');
+                return false;
+            }
+
+            renderAll();
+            return true;
+        }
+
+        function manualTransition(action) {
+            if (!selectedPid) {
+                showToast('Select a process first', 'warn');
+                return;
+            }
+            performTransition(selectedPid, action);
+        }
+
+        // Simulation Tick
+        function simStep() {
+            sysTick++;
+
+            // Admit 1 New process per tick if present
+            const newProc = processes.find(p => p.state === 'New');
+            if (newProc) performTransition(newProc.pid, 'Admit');
+
+            // Update wait counters for Ready processes
+            readyQueue.forEach(pid => {
+                const p = processes.find(x => x.pid === pid);
+                if (p) p.waitTicks++;
+            });
+
+            // Update I/O counters for Waiting processes
+            [...waitingQueue].forEach(pid => {
+                const p = processes.find(x => x.pid === pid);
+                if (!p) return;
+                p.ioTicks++;
+                p.waitTicks++;
+                if (Math.random() < 0.45) {
+                    performTransition(p.pid, 'IOComplete');
+                }
+            });
+
+            // Advance Running process
+            const runningProc = processes.find(p => p.state === 'Running');
+            if (runningProc) {
+                runningProc.cpuUsed++;
+                runningProc.pc += 4;
+                timeSliceUsed++;
+
+                if (runningProc.cpuUsed >= runningProc.burst) {
+                    performTransition(runningProc.pid, 'Exit');
+                } else if (Math.random() < 0.25) {
+                    performTransition(runningProc.pid, 'IOWait');
+                } else if (timeSliceUsed >= TIME_QUANTUM && readyQueue.length > 0) {
+                    performTransition(runningProc.pid, 'Preempt');
+                }
+            }
+
+            // Dispatch next Ready process if CPU is idle
+            const nowRunning = processes.find(p => p.state === 'Running');
+            if (!nowRunning && readyQueue.length > 0) {
+                performTransition(readyQueue[0], 'Dispatch');
+            }
+
+            renderAll();
+        }
+
+        function toggleAutoPlay() {
+            const btn = document.getElementById('btn-autoplay');
+            if (autoPlayTimer) {
+                clearInterval(autoPlayTimer);
+                autoPlayTimer = null;
+                btn.innerHTML = '<i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i> Auto-Simulate';
+                btn.className = 'px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm';
+            } else {
+                const delay = parseInt(document.getElementById('sim-speed').value);
+                autoPlayTimer = setInterval(simStep, delay);
+                btn.innerHTML = '<i data-lucide="pause" class="w-3.5 h-3.5 fill-current"></i> Pause';
+                btn.className = 'px-3 py-1.5 rounded-lg bg-[#d97706] hover:bg-amber-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm';
+            }
+            lucide.createIcons();
+        }
+
+        function updateSpeed() {
+            if (autoPlayTimer) {
+                clearInterval(autoPlayTimer);
+                const delay = parseInt(document.getElementById('sim-speed').value);
+                autoPlayTimer = setInterval(simStep, delay);
+            }
+        }
+
+        function stopAutoPlay() {
+            if (autoPlayTimer) toggleAutoPlay();
+        }
+
+        function selectProcess(pid) {
+            selectedPid = pid;
+            renderAll();
+        }
+
+        function loadSampleProcesses() {
+            stopAutoPlay();
+            processes = [];
+            readyQueue = [];
+            waitingQueue = [];
+            nextPidNum = 1;
+            sysTick = 0;
+            timeSliceUsed = 0;
+            clearLog();
+
+            const p1 = createProcess('P1', 'kernel_init', 1, 6);
+            const p2 = createProcess('P2', 'compiler', 2, 5);
+            const p3 = createProcess('P3', 'disk_io', 3, 4);
+            const p4 = createProcess('P4', 'telemetry', 4, 3);
+
+            performTransition(p1.pid, 'Admit');
+            performTransition(p2.pid, 'Admit');
+            performTransition(p3.pid, 'Admit');
+            performTransition(p1.pid, 'Dispatch');
+            p1.cpuUsed = 1;
+            p1.pc += 4;
+
+            selectedPid = p1.pid;
+            showToast('Loaded 4 sample OS processes', 'success');
+            renderAll();
+        }
+
+        function resetSimulator() {
+            stopAutoPlay();
+            processes = [];
+            readyQueue = [];
+            waitingQueue = [];
+            selectedPid = null;
+            nextPidNum = 1;
+            sysTick = 0;
+            timeSliceUsed = 0;
+            document.getElementById('new-pid').value = 'P1';
+            clearLog();
+            addLog('Simulator reset. Create a process or load samples.', 'text-[#64748b]');
+            renderAll();
+        }
+
+        // Render All UI Components
+        function renderAll() {
+            document.getElementById('sys-tick').textContent = String(sysTick).padStart(2, '0');
+
+            // 1. KPI Summary Cards
+            const countNew = processes.filter(p => p.state === 'New').length;
+            const countReady = processes.filter(p => p.state === 'Ready').length;
+            const countRunning = processes.filter(p => p.state === 'Running').length;
+            const countWaiting = processes.filter(p => p.state === 'Waiting').length;
+            const countTerm = processes.filter(p => p.state === 'Terminated').length;
+
+            document.getElementById('kpi-total').textContent = processes.length;
+            document.getElementById('kpi-running').textContent = countRunning;
+            document.getElementById('kpi-ready').textContent = countReady;
+            document.getElementById('kpi-waiting').textContent = countWaiting;
+            document.getElementById('kpi-terminated').textContent = countTerm;
+
+            // 2. State Diagram Nodes & Clickable Process Pills
+            ['New', 'Ready', 'Running', 'Waiting', 'Terminated'].forEach(st => {
+                const container = document.getElementById(`chips-${st}`);
+                const countEl = document.getElementById(`count-${st}`);
+                const matching = processes.filter(p => p.state === st);
+                countEl.textContent = st === 'Running' ? `${matching.length}/1` : matching.length;
+                container.innerHTML = matching.map(p => {
+                    const isSel = p.pid === selectedPid;
+                    const ring = isSel ? 'ring-2 ring-indigo-600 ring-offset-1' : '';
+                    return `<button onclick="selectProcess('${p.pid}')" class="proc-chip px-2 py-1 rounded-lg border text-[10px] font-mono transition ${stateStyles[st].chip} ${ring}" title="${p.name} (Rem: ${p.burst - p.cpuUsed})">${p.pid}</button>`;
+                }).join('');
+            });
+
+            // 3. Manual Transition Controller State
+            const selProc = processes.find(p => p.pid === selectedPid);
+            const indicator = document.getElementById('selected-indicator');
+            const summary = document.getElementById('selected-summary');
+
+            if (!selProc) {
+                indicator.textContent = 'None';
+                summary.innerHTML = 'Select a process pill or table row to control its lifecycle state.';
+                ['admit', 'dispatch', 'preempt', 'iowait', 'iocomplete', 'exit'].forEach(id => {
+                    document.getElementById(`btn-${id}`).disabled = true;
+                });
+            } else {
+                const rem = Math.max(0, selProc.burst - selProc.cpuUsed);
+                indicator.textContent = `${selProc.pid} • ${selProc.state}`;
+                summary.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-[#0f172a] font-mono">${selProc.pid} (${selProc.name})</span>
+                        <span class="px-2 py-0.5 rounded-full border text-[10px] font-mono font-semibold ${stateStyles[selProc.state].badge}">${selProc.state}</span>
+                    </div>
+                    <div class="flex items-center gap-4 mt-1.5 font-mono text-[11px] text-[#64748b]">
+                        <span>PC: <strong class="text-[#0f172a]">0x${selProc.pc.toString(16).toUpperCase()}</strong></span>
+                        <span>Rem: <strong class="text-[#0f172a]">${rem}t</strong></span>
+                        <span>Prio: <strong class="text-[#0f172a]">P${selProc.priority}</strong></span>
+                    </div>
+                `;
+                document.getElementById('btn-admit').disabled = selProc.state !== 'New';
+                document.getElementById('btn-dispatch').disabled = selProc.state !== 'Ready';
+                document.getElementById('btn-preempt').disabled = selProc.state !== 'Running';
+                document.getElementById('btn-iowait').disabled = selProc.state !== 'Running';
+                document.getElementById('btn-iocomplete').disabled = selProc.state !== 'Waiting';
+                document.getElementById('btn-exit').disabled = selProc.state !== 'Running';
+            }
+
+            // 4. Live PCB Inspector Table
+            const tbody = document.getElementById('pcb-table-body');
+            if (processes.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-[#64748b]">No processes in memory. Click "Load Sample Processes" or add one above.</td></tr>';
+            } else {
+                tbody.innerHTML = processes.map(p => {
+                    const isSel = p.pid === selectedPid;
+                    const rem = Math.max(0, p.burst - p.cpuUsed);
+                    return `
+                        <tr onclick="selectProcess('${p.pid}')" class="cursor-pointer transition ${isSel ? 'bg-indigo-50/70' : 'hover:bg-[#f8fafc]'}">
+                            <td class="py-2.5 px-3 font-bold ${isSel ? 'text-indigo-700' : 'text-[#0f172a]'}">${p.pid}</td>
+                            <td class="py-2.5 px-3 text-[#475569]">${p.name}</td>
+                            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${stateStyles[p.state].badge}">${p.state}</span></td>
+                            <td class="py-2.5 px-3 text-[#64748b]">0x${p.pc.toString(16).toUpperCase()}</td>
+                            <td class="py-2.5 px-3 text-[#0f172a]">${p.burst} / <span class="text-[#64748b]">${rem}</span></td>
+                            <td class="py-2.5 px-3 text-[#475569]">P${p.priority}</td>
+                            <td class="py-2.5 px-3 text-[#475569]">${p.waitTicks}t / ${p.cpuUsed}t</td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        }
+
+        // Initialize on load
+        window.onload = () => {
+            loadSampleProcesses();
+        };
+    </script>
+</body>
+</html>
